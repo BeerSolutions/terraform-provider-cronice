@@ -19,6 +19,9 @@ resource "cronice_event" "nightly_report" {
   timeout     = 3600
   notify_fail = "ops@example.com"
 
+  # Each job runs as a temporary user of its own, so the Shell Script Plugin serves an event with an identity.
+  isolated = true
+
   identity = {
     provider = "gcp"
     audience = "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/my-pool/providers/my-provider"

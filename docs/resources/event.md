@@ -34,6 +34,9 @@ resource "cronice_event" "nightly_report" {
   timeout     = 3600
   notify_fail = "ops@example.com"
 
+  # Each job runs as a temporary user of its own, so the Shell Script Plugin serves an event with an identity.
+  isolated = true
+
   identity = {
     provider = "gcp"
     audience = "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/my-pool/providers/my-provider"
@@ -68,7 +71,8 @@ resource "cronice_event" "nightly_report" {
 - `detached` (Boolean) Run the jobs detached from the Cronice daemon. Defaults to `false`.
 - `enabled` (Boolean) Whether the scheduler runs the event. Defaults to `true`.
 - `id` (String) ID of the event: lowercase letters, digits and underscores. Cronice generates one when it is left out. The ID is the subject of the event's workload identity tokens (`event:<id>`) and the target of chain reactions; changing it creates a new event.
-- `identity` (Attributes) Workload identity: each job gets a short-lived OIDC token for cloud access. The Plugin must run jobs as a user of their own. See docs/WorkloadIdentity.md of Cronice. (see [below for nested schema](#nestedatt--identity))
+- `identity` (Attributes) Workload identity: each job gets a short-lived OIDC token for cloud access. The jobs must run as a user of their own: set `isolated`, or use a Plugin that runs jobs as such a user. See docs/WorkloadIdentity.md of Cronice. (see [below for nested schema](#nestedatt--identity))
+- `isolated` (Boolean) Run each job as a temporary user that exists only while it runs, so no other job can read its token, log, working directory or release, and the job does not see the configuration, storage or logs of Cronice. systemd enforces `memory_limit` and `cpu_limit` (or the server's limits): the job is killed at its memory limit and slowed down to its CPU limit, and `memory_sustain` and `cpu_sustain` do not apply. The output of a job cannot set its chain, chain params or notification addresses: the event chains and notifies only as set here. Needs Cronice 1.4.0 or newer on Linux with systemd 254 or newer and nss-systemd, running as root, and cannot be combined with `detached`. See docs/Isolation.md of Cronice. Defaults to `false`.
 - `log_max_size` (Number) Maximum size of the job log in bytes, 0 for no limit. Defaults to `0`.
 - `max_children` (Number) Maximum number of jobs of the event that run at once, 0 for no limit. Defaults to `0`.
 - `memory_limit` (Number) Memory limit in bytes, 0 for none. Defaults to `0`.
