@@ -64,6 +64,7 @@ type eventModel struct {
 	Timeout       types.Int64          `tfsdk:"timeout"`
 	CatchUp       types.Bool           `tfsdk:"catch_up"`
 	Detached      types.Bool           `tfsdk:"detached"`
+	Isolated      types.Bool           `tfsdk:"isolated"`
 	Queue         types.Bool           `tfsdk:"queue"`
 	QueueMax      types.Int64          `tfsdk:"queue_max"`
 	Chain         types.String         `tfsdk:"chain"`
@@ -232,12 +233,19 @@ func (r *eventResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Default:     stringdefault.StaticString("random"),
 				Description: "How a server of the target group is chosen. Defaults to `random`.",
 			},
-			"multiplex":      optionalBool("Run the job on every server of the target group at once."),
-			"stagger":        optionalInt("Seconds between the jobs of a multiplexed event."),
-			"max_children":   optionalInt("Maximum number of jobs of the event that run at once, 0 for no limit."),
-			"timeout":        optionalInt("Maximum run time of a job in seconds, 0 for none."),
-			"catch_up":       optionalBool("Run All Mode: run the jobs that were missed while the scheduler was off."),
-			"detached":       optionalBool("Run the jobs detached from the Cronice daemon."),
+			"multiplex":    optionalBool("Run the job on every server of the target group at once."),
+			"stagger":      optionalInt("Seconds between the jobs of a multiplexed event."),
+			"max_children": optionalInt("Maximum number of jobs of the event that run at once, 0 for no limit."),
+			"timeout":      optionalInt("Maximum run time of a job in seconds, 0 for none."),
+			"catch_up":     optionalBool("Run All Mode: run the jobs that were missed while the scheduler was off."),
+			"detached":     optionalBool("Run the jobs detached from the Cronice daemon."),
+			"isolated": optionalBool("Run each job as a temporary user that exists only while it runs, so no other job " +
+				"can read its token, log, working directory or release, and the job does not see the configuration, storage " +
+				"or logs of Cronice. systemd enforces `memory_limit` and `cpu_limit` (or the server's limits): the job is " +
+				"killed at its memory limit and slowed down to its CPU limit, and `memory_sustain` and `cpu_sustain` do not " +
+				"apply. The output of a job cannot set its chain, chain params or notification addresses: the event " +
+				"chains and notifies only as set here. Needs Cronice 1.4.0 or newer on Linux with systemd 254 or newer and nss-systemd, running as root, " +
+				"and cannot be combined with `detached`. See docs/Isolation.md of Cronice."),
 			"queue":          optionalBool("Queue the jobs that cannot start right away."),
 			"queue_max":      optionalInt("Maximum length of the queue, 0 for no limit."),
 			"chain":          optionalString("ID of the event to run when a job succeeds."),
@@ -256,7 +264,8 @@ func (r *eventResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"identity": schema.SingleNestedAttribute{
 				Optional: true,
 				Description: "Workload identity: each job gets a short-lived OIDC token for cloud access. " +
-					"The Plugin must run jobs as a user of their own. See docs/WorkloadIdentity.md of Cronice.",
+					"The jobs must run as a user of their own: set `isolated`, or use a Plugin that runs jobs as such a user. " +
+					"See docs/WorkloadIdentity.md of Cronice.",
 				Attributes: map[string]schema.Attribute{
 					"provider": schema.StringAttribute{
 						Required:    true,
@@ -410,6 +419,7 @@ func (m eventModel) toAPI() (client.Object, error) {
 		"multiplex":      boolInt(m.Multiplex),
 		"catch_up":       boolInt(m.CatchUp),
 		"detached":       boolInt(m.Detached),
+		"isolated":       boolInt(m.Isolated),
 		"queue":          boolInt(m.Queue),
 		"chain":          m.Chain.ValueString(),
 		"chain_error":    m.ChainError.ValueString(),
@@ -503,6 +513,7 @@ func eventFromAPI(o client.Object) (eventModel, error) {
 		Timeout:       integer("timeout"),
 		CatchUp:       boolean("catch_up"),
 		Detached:      boolean("detached"),
+		Isolated:      boolean("isolated"),
 		Queue:         boolean("queue"),
 		QueueMax:      integer("queue_max"),
 		Chain:         str("chain"),

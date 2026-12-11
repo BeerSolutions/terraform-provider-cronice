@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -184,6 +185,65 @@ resource "cronice_event" "test" {
 	})
 }
 
+// An isolated event runs each job as a temporary user, so the Shell Script Plugin, whose jobs run as the user of
+// Cronice, serves an event with an identity. Without isolation Cronice refuses that, and isolation excludes detached.
+func TestAccEvent_isolated(t *testing.T) {
+	id := "acc_isolated"
+	config := func(isolated, detached bool) string {
+		return fmt.Sprintf(`
+resource "cronice_event" "test" {
+  id       = "acc_isolated"
+  title    = "Acceptance isolated"
+  category = "general"
+  target   = "allgrp"
+  plugin   = "shellplug"
+  params   = jsonencode({ script = "#!/bin/sh\n\"$CRONICLE_RELEASE_DIR/run.sh\"\n", annotate = 0, json = 0 })
+  isolated = %t
+  detached = %t
+  identity = {
+    provider = "gcp"
+    audience = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/pool/providers/provider"
+  }
+}
+`, isolated, detached)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProviders,
+		CheckDestroy:             checkEventsDestroyed(t),
+		Steps: []resource.TestStep{
+			{
+				Config: config(true, false),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("cronice_event.test", "isolated", "true"),
+					checkEvent(t, &id, map[string]any{"isolated": json.Number("1"), "plugin": "shellplug"}),
+				),
+			},
+			{
+				ResourceName:      "cronice_event.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				Config:      config(false, false),
+				ExpectError: regexp.MustCompile(`cannot run as the user\s+that\s+Cronice runs as`),
+			},
+			{
+				Config:      config(true, true),
+				ExpectError: regexp.MustCompile(`An isolated event cannot\s+be\s+detached`),
+			},
+			{
+				// The failed changes left the event as it was.
+				Config: config(true, false),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("cronice_event.test", plancheck.ResourceActionNoop)},
+				},
+				Check: checkEvent(t, &id, map[string]any{"isolated": json.Number("1"), "detached": json.Number("0")}),
+			},
+		},
+	})
+}
+
 // An event made in the web UI imports without changes, and the import writes nothing to Cronice. The UI saves
 // every property; an event saved by an older version or an API client may leave some out.
 func TestAccEvent_importManual(t *testing.T) {
@@ -193,7 +253,7 @@ func TestAccEvent_importManual(t *testing.T) {
 		"id": "acc_manual_full", "title": "Manual full", "enabled": 1, "category": "general", "target": "allgrp",
 		"plugin": "shellplug", "params": client.Object{"script": "#!/bin/sh\ncd /opt/jobs/app && ./run.sh <input\n", "annotate": 0, "json": 0},
 		"timing": client.Object{"minutes": []int{10, 40}}, "timezone": "Europe/Warsaw", "algo": "random",
-		"multiplex": 0, "stagger": 0, "max_children": 1, "timeout": 3600, "catch_up": 0, "detached": 0,
+		"multiplex": 0, "stagger": 0, "max_children": 1, "timeout": 3600, "catch_up": 0, "detached": 0, "isolated": 0,
 		"queue": 0, "queue_max": 1000, "chain": "", "chain_error": "", "notify_success": "", "notify_fail": "",
 		"web_hook": "", "cpu_limit": 0, "cpu_sustain": 0, "memory_limit": 0, "memory_sustain": 0,
 		"log_max_size": 0, "retries": 0, "retry_delay": 0, "notes": "",
