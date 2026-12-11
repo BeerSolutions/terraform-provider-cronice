@@ -1,0 +1,4 @@
+/terraform-provider-cronice
+/dist/
+/.cronice-test/
+/.cronice-test.env

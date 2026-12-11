@@ -1,0 +1,48 @@
+---
+page_title: "Cronice Provider"
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# Cronice Provider
+
+The Cronice provider manages the events and categories of a [Cronice](https://github.com/BeerSolutions/Cronice)
+server (version 1.2.1 or later) through its [REST API](https://github.com/BeerSolutions/Cronice/blob/master/docs/APIReference.md).
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+## API Keys
+
+Create the keys in the API Keys tab of the Cronice web UI:
+
+- **Plan key**, with no privileges: `terraform plan` only reads events and categories, which any valid key can.
+- **Apply key**, with the `admin` privilege. Cronice lets only administrators manage categories, and the workload
+  identity and release source of an event.
+
+A key that may create or edit events can make Cronice run any command, so treat the apply key like the password
+of an administrator: give it only to the job that applies after a merge, never to a job that runs for a pull
+request.
+
+The provider talks to the primary server. A secondary server answers with a redirect, which the provider reports
+as an error instead of following it, so that the API Key never goes to another host.
+
+## Importing Existing Events and Categories
+
+Events and categories made in the web UI or with the API can be imported by ID, with an `import` block or
+`terraform import`, and keep their ID, history and the subject of their workload identity tokens (`event:<id>`).
+Cronice leaves out of an object the properties that were never set; the provider reads them as Cronice
+treats them (`0`, `false`, an empty string, `random` for `algo`, `plain` for `color`), so a configuration with the
+same settings plans no changes.
+
+## Changes Outside of Terraform
+
+Cronice does not lock the events and categories that Terraform manages: they can still be edited, switched off or
+deleted in the web UI. The next plan shows such a change, and the next apply reverts it.
+
+Objects of a configuration source (`apply_config`, `managed_by`) can be imported, but Cronice refuses any change
+to them except in their source, so manage each object with one tool only. To move one from a configuration source
+to Terraform, create it under a new ID with Terraform, then remove it from the source.
+
+{{ .SchemaMarkdown | trimspace }}
