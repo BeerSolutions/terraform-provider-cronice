@@ -39,7 +39,8 @@ var idPattern = regexp.MustCompile(`^[a-z0-9_]+$`)
 const idDescription = "must contain only lowercase letters, digits and underscores"
 
 type eventResource struct {
-	client *client.Client
+	client  *client.Client
+	manager string
 }
 
 // NewEventResource returns the cronice_event resource.
@@ -82,6 +83,7 @@ type eventModel struct {
 	Notes         types.String         `tfsdk:"notes"`
 	Identity      *identityModel       `tfsdk:"identity"`
 	Release       *releaseModel        `tfsdk:"release"`
+	Managed       types.Bool           `tfsdk:"managed"`
 }
 
 type timingModel struct {
@@ -301,12 +303,14 @@ func (r *eventResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 					"slug":  schema.StringAttribute{Required: true, Description: "Name of the release directory."},
 				},
 			},
+			"managed": managedSchema("event"),
 		},
 	}
 }
 
 func (r *eventResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	r.client = clientFromProvider(req, resp)
+	d := dataFromProvider(req, resp)
+	r.client, r.manager = d.client, d.manager
 }
 
 func (r *eventResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -315,7 +319,7 @@ func (r *eventResource) Create(ctx context.Context, req resource.CreateRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	event, err := plan.toAPI()
+	event, err := plan.toAPI(r.manager)
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("params"), "Invalid params", err.Error())
 		return
@@ -327,7 +331,7 @@ func (r *eventResource) Create(ctx context.Context, req resource.CreateRequest, 
 	}
 	// With the ID in the state, a failed read keeps the new event as tainted instead of losing it.
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
-	r.readInto(ctx, id, &resp.State, &resp.Diagnostics)
+	r.readInto(ctx, id, plan.Managed, &resp.State, &resp.Diagnostics)
 }
 
 func (r *eventResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -345,7 +349,7 @@ func (r *eventResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		resp.Diagnostics.AddError("Reading the event failed", err.Error())
 		return
 	}
-	model, err := eventFromAPI(event)
+	model, err := eventFromAPI(event, r.manager)
 	if err != nil {
 		resp.Diagnostics.AddError("Reading the event failed", err.Error())
 		return
@@ -359,7 +363,7 @@ func (r *eventResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	event, err := plan.toAPI()
+	event, err := plan.toAPI(r.manager)
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("params"), "Invalid params", err.Error())
 		return
@@ -368,7 +372,7 @@ func (r *eventResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		resp.Diagnostics.AddError("Updating the event failed", err.Error())
 		return
 	}
-	r.readInto(ctx, plan.ID.ValueString(), &resp.State, &resp.Diagnostics)
+	r.readInto(ctx, plan.ID.ValueString(), plan.Managed, &resp.State, &resp.Diagnostics)
 }
 
 func (r *eventResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -389,12 +393,13 @@ func (r *eventResource) ImportState(ctx context.Context, req resource.ImportStat
 
 // readInto saves the event as Cronice holds it after a change, so that the state never assumes what the
 // server did with the request.
-func (r *eventResource) readInto(ctx context.Context, id string, state *tfsdk.State, diags *diag.Diagnostics) {
+func (r *eventResource) readInto(ctx context.Context, id string, managed types.Bool, state *tfsdk.State, diags *diag.Diagnostics) {
 	event, err := r.client.GetEvent(ctx, id)
 	if err == nil {
 		var model eventModel
-		if model, err = eventFromAPI(event); err == nil {
+		if model, err = eventFromAPI(event, r.manager); err == nil {
 			diags.Append(state.Set(ctx, &model)...)
+			checkManaged(managed, model.Managed, "event", diags)
 			return
 		}
 	}
@@ -403,7 +408,7 @@ func (r *eventResource) readInto(ctx context.Context, id string, state *tfsdk.St
 
 // toAPI makes the event object of create_event and update_event. It holds every property that the resource
 // manages, so that a property removed from the configuration returns to its default.
-func (m eventModel) toAPI() (client.Object, error) {
+func (m eventModel) toAPI(manager string) (client.Object, error) {
 	params, err := decodeObject(m.Params, "params")
 	if err != nil {
 		return nil, err
@@ -427,6 +432,7 @@ func (m eventModel) toAPI() (client.Object, error) {
 		"notify_fail":    m.NotifyFail.ValueString(),
 		"web_hook":       m.WebHook.ValueString(),
 		"notes":          m.Notes.ValueString(),
+		"managed_by":     managedBy(m.Managed, manager),
 		// false and an empty string are how the API removes these.
 		"timing":   false,
 		"identity": false,
@@ -485,7 +491,7 @@ func (m eventModel) toAPI() (client.Object, error) {
 }
 
 // eventFromAPI reads an event of get_event, with the values that Cronice assumes for missing properties.
-func eventFromAPI(o client.Object) (eventModel, error) {
+func eventFromAPI(o client.Object, manager string) (eventModel, error) {
 	var errs []error
 	integer := func(key string) types.Int64 {
 		i, err := apiInt(o, key)
@@ -530,6 +536,7 @@ func eventFromAPI(o client.Object) (eventModel, error) {
 		RetryDelay:    integer("retry_delay"),
 		Notes:         str("notes"),
 		Timezone:      types.StringNull(),
+		Managed:       isManaged(o, manager),
 	}
 	if tz, ok := o["timezone"].(string); ok && tz != "" {
 		m.Timezone = types.StringValue(tz)

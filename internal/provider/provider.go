@@ -4,18 +4,27 @@ package provider
 import (
 	"context"
 	"os"
+	"regexp"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/BeerSolutions/terraform-provider-cronice/internal/client"
 )
 
 var _ provider.Provider = (*croniceProvider)(nil)
+
+// defaultManager is the name that the provider marks its objects with (managed_by), unless manager says otherwise.
+const defaultManager = "terraform"
+
+// managerPattern is the rule of Cronice for the name of a manager.
+var managerPattern = regexp.MustCompile(`^[A-Za-z0-9][\w\-./]{0,99}$`)
 
 type croniceProvider struct {
 	version string
@@ -25,6 +34,13 @@ type providerModel struct {
 	Endpoint types.String `tfsdk:"endpoint"`
 	APIKey   types.String `tfsdk:"api_key"`
 	Headers  types.Map    `tfsdk:"headers"`
+	Manager  types.String `tfsdk:"manager"`
+}
+
+// providerData is what the provider hands to its resources.
+type providerData struct {
+	client  *client.Client
+	manager string
 }
 
 // New returns the provider factory for the given version.
@@ -62,6 +78,15 @@ func (p *croniceProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 				Description: "Extra HTTP headers for every request, such as the credentials of an authenticating " +
 					"proxy in front of Cronice.",
 			},
+			"manager": schema.StringAttribute{
+				Optional: true,
+				Description: "Name that the provider marks its events and categories with (`managed_by`), so that " +
+					"Cronice lets only the API Key that manages this name change or delete them. It must be the " +
+					"**Manages** field of the apply key. Defaults to `" + defaultManager + "`. Set another name only " +
+					"when several configurations manage objects on one server, each with its own key.",
+				Validators: []validator.String{stringvalidator.RegexMatches(managerPattern,
+					"must be 1 to 100 letters, digits and _ - . /, starting with a letter or digit")},
+			},
 		},
 	}
 }
@@ -72,9 +97,9 @@ func (p *croniceProvider) Configure(ctx context.Context, req provider.ConfigureR
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if config.Endpoint.IsUnknown() || config.APIKey.IsUnknown() || config.Headers.IsUnknown() {
+	if config.Endpoint.IsUnknown() || config.APIKey.IsUnknown() || config.Headers.IsUnknown() || config.Manager.IsUnknown() {
 		resp.Diagnostics.AddError("Unknown provider configuration",
-			"The endpoint, api_key and headers of the provider must be known when Terraform plans.")
+			"The endpoint, api_key, headers and manager of the provider must be known when Terraform plans.")
 		return
 	}
 
@@ -99,7 +124,11 @@ func (p *croniceProvider) Configure(ctx context.Context, req provider.ConfigureR
 		resp.Diagnostics.AddAttributeError(path.Root("endpoint"), "Invalid endpoint", err.Error())
 		return
 	}
-	resp.ResourceData = c
+	manager := defaultManager
+	if !config.Manager.IsNull() {
+		manager = config.Manager.ValueString()
+	}
+	resp.ResourceData = &providerData{client: c, manager: manager}
 }
 
 func (p *croniceProvider) Resources(_ context.Context) []func() resource.Resource {

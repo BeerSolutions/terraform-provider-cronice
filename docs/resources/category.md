@@ -39,6 +39,7 @@ resource "cronice_category" "reports" {
 - `enabled` (Boolean) Whether the events of the category run. Defaults to `true`.
 - `id` (String) ID of the category: lowercase letters, digits and underscores. Cronice generates one when it is left out. Changing it creates a new category.
 - `log_max_size` (Number) Maximum size of a job log in bytes, 0 for no limit. Defaults to `0`.
+- `managed` (Boolean) Whether Cronice marks the category as managed by the provider's `manager` (`managed_by`): then only the apply key changes or deletes it, and the web UI shows it read-only, while it can still be switched on and off and run there. Defaults to `true`; importing an object marks it on the first apply. Set it to `false` and apply before you remove the resource with a `removed` block and `destroy = false`, or the category stays read-only in the web UI.
 - `max_children` (Number) Maximum number of jobs of the category that run at once, 0 for no limit. Defaults to `0`.
 - `memory_limit` (Number) Memory limit of each job in bytes, 0 for none. Defaults to `0`.
 - `memory_sustain` (Number) Seconds over the memory limit before the job is aborted. Defaults to `0`.

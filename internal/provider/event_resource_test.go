@@ -245,7 +245,8 @@ resource "cronice_event" "test" {
 }
 
 // An event made in the web UI imports without changes, and the import writes nothing to Cronice. The UI saves
-// every property; an event saved by an older version or an API client may leave some out.
+// every property; an event saved by an older version or an API client may leave some out. (With managed left
+// at its default, the first apply marks the event, see TestAccManaged_import.)
 func TestAccEvent_importManual(t *testing.T) {
 	ctx := context.Background()
 	c := testClient(t)
@@ -304,6 +305,7 @@ resource "cronice_event" "full" {
   max_children = 1
   timeout      = 3600
   queue_max    = 1000
+  managed      = false
 }
 
 import {
@@ -317,6 +319,7 @@ resource "cronice_event" "sparse" {
   category = "general"
   target   = "allgrp"
   plugin   = "shellplug"
+  managed  = false
 }
 `,
 				ConfigPlanChecks: resource.ConfigPlanChecks{

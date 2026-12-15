@@ -9,8 +9,8 @@
 # 127.0.0.1 only. Never point the tests at a server that holds real events.
 set -euo pipefail
 
-VERSION=1.4.0
-SHA256=add6ffebd1da4a3a22bc375288c0db4d7f5ff0cc4d40670e3bbef245b4686b7e
+VERSION=1.6.0
+SHA256=ebbc26b870afc9b74bbb24e39bbdb4c11b015cbff94154762b2800c61ca57ccc
 PORT=${CRONICE_TEST_PORT:-3912}
 
 usage() { echo "usage: $0 start|stop DIR" >&2; exit 2; }
@@ -45,13 +45,15 @@ start)
 		| .identity_issuer = "https://issuer.example.test"
 	' sample_conf/config.json > conf/config.json
 
-	# An administrator key, the scheduler off, and a Plugin whose jobs run as another user, which events with
-	# a workload identity need (docs/WorkloadIdentity.md, "Job User").
+	# An administrator key that manages the objects of the provider (managed_by "terraform"), the scheduler off,
+	# and a Plugin whose jobs run as another user, which events with a workload identity need
+	# (docs/WorkloadIdentity.md, "Job User").
 	jq --arg key "$api_key" '
 		.storage += [
 			[ "put", "global/state", { "enabled": 0, "cursors": {} } ],
 			[ "listPush", "global/api_keys", { "id": "kacctest", "key": $key, "active": 1, "title": "acceptance tests",
-				"description": "", "privileges": { "admin": 1 }, "username": "admin", "created": 0, "modified": 0 } ],
+				"description": "", "manages": "terraform", "privileges": { "admin": 1 }, "username": "admin",
+				"created": 0, "modified": 0 } ],
 			[ "listPush", "global/plugins", ((.storage[] | select(.[0] == "listPush" and .[1] == "global/plugins"
 				and .[2].id == "shellplug") | .[2]) + { "id": "identityplug", "title": "Shell Script (identity)", "uid": "nobody" }) ]
 		]
