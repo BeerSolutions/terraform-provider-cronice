@@ -7,7 +7,10 @@ import (
 	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/BeerSolutions/terraform-provider-cronice/internal/client"
@@ -129,17 +132,54 @@ func decodeObject(value jsontypes.Normalized, key string) (map[string]any, error
 	return out, nil
 }
 
-// clientFromProvider returns the client that the provider configured for its resources.
-func clientFromProvider(req resource.ConfigureRequest, resp *resource.ConfigureResponse) *client.Client {
+// dataFromProvider returns what the provider configured for its resources: the client and the manager name.
+func dataFromProvider(req resource.ConfigureRequest, resp *resource.ConfigureResponse) providerData {
 	if req.ProviderData == nil {
-		return nil
+		return providerData{}
 	}
-	c, ok := req.ProviderData.(*client.Client)
+	d, ok := req.ProviderData.(*providerData)
 	if !ok {
-		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf("expected *client.Client, got %T", req.ProviderData))
-		return nil
+		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf("expected *providerData, got %T", req.ProviderData))
+		return providerData{}
 	}
-	return c
+	return *d
+}
+
+// managedBy is the managed_by to send: the provider's manager name, or "" to remove the marker.
+func managedBy(managed types.Bool, manager string) string {
+	if managed.ValueBool() {
+		return manager
+	}
+	return ""
+}
+
+// isManaged tells whether the provider's manager manages the object.
+func isManaged(o client.Object, manager string) types.Bool {
+	return types.BoolValue(manager != "" && apiString(o, "managed_by", "") == manager)
+}
+
+// managedSchema is the managed attribute of the resources.
+func managedSchema(kind string) schema.BoolAttribute {
+	return schema.BoolAttribute{
+		Optional: true,
+		Computed: true,
+		Default:  booldefault.StaticBool(true),
+		Description: "Whether Cronice marks the " + kind + " as managed by the provider's `manager` (`managed_by`): " +
+			"then only the apply key changes or deletes it, and the web UI shows it read-only, while it can " +
+			"still be switched on and off and run there. Defaults to `true`; importing an object marks it on the " +
+			"first apply. Set it to `false` and apply before you remove the resource with a `removed` block " +
+			"and `destroy = false`, or the " + kind + " stays read-only in the web UI.",
+	}
+}
+
+// checkManaged reports a server that did not save the marker, which Cronice versions without managers ignore.
+func checkManaged(want, got types.Bool, kind string, diags *diag.Diagnostics) {
+	if want.ValueBool() && !got.ValueBool() {
+		diags.AddError("Cronice did not mark the "+kind+" as managed",
+			"The provider sent managed_by, but Cronice did not save it. Managing objects needs a Cronice version "+
+				"in which an API Key can manage events and categories (the Manages field of the key). Upgrade "+
+				"Cronice, or set managed = false.")
+	}
 }
 
 // importHint points to import when an object with the configured ID may already exist.

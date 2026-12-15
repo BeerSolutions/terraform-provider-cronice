@@ -9,7 +9,7 @@ Existing events and categories can be imported by ID and keep it, so their histo
 
 ## Requirements
 
-- Cronice 1.2.1 or later.
+- Cronice 1.6.0 or later, in which an API Key can manage events and categories (the **Manages** field of the key).
 - Terraform 1.5 or later for `import` blocks; the provider itself runs on any Terraform 1.x.
 
 ## Usage
@@ -39,7 +39,7 @@ resource "cronice_event" "nightly_report" {
 }
 ```
 
-A plan needs only a valid API Key; an apply needs one with the `admin` privilege (see [API Keys](docs/index.md#api-keys)).
+A plan needs only a valid API Key; an apply needs one with the `admin` privilege that manages `terraform` (see [API Keys](docs/index.md#api-keys)). Cronice shows the objects of the provider read-only in its web UI; see [Removing Objects from Terraform](docs/index.md#removing-objects-from-terraform) for handing one back.
 
 ## Development
 
@@ -52,7 +52,7 @@ make generate   # format the examples and regenerate docs/
 make testacc    # acceptance tests against a disposable Cronice server
 ```
 
-`make testacc` downloads the pinned Cronice release, checks its SHA-256, and runs it on `127.0.0.1:3912` with the scheduler off and an administrator API Key, then stops it ([scripts/cronice-test-server.sh](scripts/cronice-test-server.sh)). Never run the tests against a server that holds real events.
+`make testacc` downloads the pinned Cronice release, checks its SHA-256, and runs it on `127.0.0.1:3912` with the scheduler off and an administrator API Key that manages `terraform`, then stops it ([scripts/cronice-test-server.sh](scripts/cronice-test-server.sh)). Never run the tests against a server that holds real events.
 
 ## Releasing
 

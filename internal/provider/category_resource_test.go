@@ -86,17 +86,19 @@ resource "cronice_category" "%s" {
 				ExpectError: regexp.MustCompile(`Category ID already exists: acc_manual`),
 			},
 			{
+				// The import changes only the marker of the provider.
 				Config: "import {\n  to = cronice_category.imported\n  id = \"acc_manual\"\n}\n" + fmt.Sprintf(config, "imported"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("cronice_category.imported", plancheck.ResourceActionNoop)},
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("cronice_category.imported", plancheck.ResourceActionUpdate)},
 				},
+				Check: checkCategory(t, "acc_manual", map[string]any{"title": "Manual", "managed_by": "terraform"}),
 			},
 		},
 	})
 }
 
-// A category of a configuration source (apply_config) can be imported, but Cronice refuses to change it
-// anywhere but in its source.
+// A category of a configuration source (apply_config) can be imported without its marker, but Cronice refuses
+// to change it anywhere but in its source, and Terraform cannot take it over.
 func TestAccCategory_managedByConfigurationSource(t *testing.T) {
 	applyConfig := func(categories []client.Object) {
 		testCall(t, "apply_config", client.Object{"source": "example/config", "events": []client.Object{}, "categories": categories})
@@ -109,8 +111,9 @@ import {
 }
 
 resource "cronice_category" "test" {
-  id    = "acc_managed"
-  title = "%s"
+  id      = "acc_managed"
+  title   = "%s"
+  managed = %t
 }
 `
 	resource.Test(t, resource.TestCase{
@@ -119,14 +122,18 @@ resource "cronice_category" "test" {
 		CheckDestroy:             checkCategoriesDestroyed(t),
 		Steps: []resource.TestStep{
 			{
-				Config: fmt.Sprintf(config, "Managed"),
+				Config: fmt.Sprintf(config, "Managed", false),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("cronice_category.test", plancheck.ResourceActionNoop)},
 				},
 			},
 			{
-				Config:      fmt.Sprintf(config, "Renamed"),
-				ExpectError: regexp.MustCompile(`managed by the configuration source\s+'example/config'`),
+				Config:      fmt.Sprintf(config, "Renamed", false),
+				ExpectError: regexp.MustCompile(`managed\s+by\s+'example/config'`),
+			},
+			{
+				Config:      fmt.Sprintf(config, "Managed", true),
+				ExpectError: regexp.MustCompile(`managed\s+by\s+'example/config',\s+and\s+this\s+API\s+Key\s+manages\s+'terraform'`),
 			},
 			{
 				// Only its source deletes it; then Terraform forgets it.

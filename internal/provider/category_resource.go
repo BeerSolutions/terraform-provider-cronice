@@ -33,7 +33,8 @@ var (
 var categoryColors = []string{"plain", "red", "green", "blue", "skyblue", "yellow", "purple", "orange"}
 
 type categoryResource struct {
-	client *client.Client
+	client  *client.Client
+	manager string
 }
 
 // NewCategoryResource returns the cronice_category resource.
@@ -56,6 +57,7 @@ type categoryModel struct {
 	MemorySustain types.Int64  `tfsdk:"memory_sustain"`
 	LogMaxSize    types.Int64  `tfsdk:"log_max_size"`
 	Color         types.String `tfsdk:"color"`
+	Managed       types.Bool   `tfsdk:"managed"`
 }
 
 func (r *categoryResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -123,12 +125,14 @@ func (r *categoryResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "Highlight color on the schedule: `plain` (the default), `red`, `green`, `blue`, `skyblue`, `yellow`, `purple` or `orange`.",
 				Validators:  []validator.String{stringvalidator.OneOf(categoryColors...)},
 			},
+			"managed": managedSchema("category"),
 		},
 	}
 }
 
 func (r *categoryResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	r.client = clientFromProvider(req, resp)
+	d := dataFromProvider(req, resp)
+	r.client, r.manager = d.client, d.manager
 }
 
 func (r *categoryResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -151,14 +155,14 @@ func (r *categoryResource) Create(ctx context.Context, req resource.CreateReques
 			return
 		}
 	}
-	id, err := r.client.CreateCategory(ctx, plan.toAPI())
+	id, err := r.client.CreateCategory(ctx, plan.toAPI(r.manager))
 	if err != nil {
 		resp.Diagnostics.AddError("Creating the category failed", err.Error())
 		return
 	}
 	// With the ID in the state, a failed read keeps the new category as tainted instead of losing it.
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
-	r.readInto(ctx, id, &resp.State, &resp.Diagnostics)
+	r.readInto(ctx, id, plan.Managed, &resp.State, &resp.Diagnostics)
 }
 
 func (r *categoryResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -176,7 +180,7 @@ func (r *categoryResource) Read(ctx context.Context, req resource.ReadRequest, r
 		resp.Diagnostics.AddError("Reading the category failed", err.Error())
 		return
 	}
-	model, err := categoryFromAPI(category)
+	model, err := categoryFromAPI(category, r.manager)
 	if err != nil {
 		resp.Diagnostics.AddError("Reading the category failed", err.Error())
 		return
@@ -190,11 +194,11 @@ func (r *categoryResource) Update(ctx context.Context, req resource.UpdateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.UpdateCategory(ctx, plan.toAPI()); err != nil {
+	if err := r.client.UpdateCategory(ctx, plan.toAPI(r.manager)); err != nil {
 		resp.Diagnostics.AddError("Updating the category failed", err.Error())
 		return
 	}
-	r.readInto(ctx, plan.ID.ValueString(), &resp.State, &resp.Diagnostics)
+	r.readInto(ctx, plan.ID.ValueString(), plan.Managed, &resp.State, &resp.Diagnostics)
 }
 
 func (r *categoryResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -213,12 +217,13 @@ func (r *categoryResource) ImportState(ctx context.Context, req resource.ImportS
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func (r *categoryResource) readInto(ctx context.Context, id string, state *tfsdk.State, diags *diag.Diagnostics) {
+func (r *categoryResource) readInto(ctx context.Context, id string, managed types.Bool, state *tfsdk.State, diags *diag.Diagnostics) {
 	category, err := r.client.GetCategory(ctx, id)
 	if err == nil {
 		var model categoryModel
-		if model, err = categoryFromAPI(category); err == nil {
+		if model, err = categoryFromAPI(category, r.manager); err == nil {
 			diags.Append(state.Set(ctx, &model)...)
+			checkManaged(managed, model.Managed, "category", diags)
 			return
 		}
 	}
@@ -226,7 +231,7 @@ func (r *categoryResource) readInto(ctx context.Context, id string, state *tfsdk
 }
 
 // toAPI makes the category object of create_category and update_category, with every managed property.
-func (m categoryModel) toAPI() client.Object {
+func (m categoryModel) toAPI(manager string) client.Object {
 	o := client.Object{
 		"title":          m.Title.ValueString(),
 		"enabled":        boolInt(m.Enabled),
@@ -241,6 +246,7 @@ func (m categoryModel) toAPI() client.Object {
 		"memory_sustain": m.MemorySustain.ValueInt64(),
 		"log_max_size":   m.LogMaxSize.ValueInt64(),
 		"color":          m.Color.ValueString(),
+		"managed_by":     managedBy(m.Managed, manager),
 	}
 	if !m.ID.IsNull() && !m.ID.IsUnknown() {
 		o["id"] = m.ID.ValueString()
@@ -250,7 +256,7 @@ func (m categoryModel) toAPI() client.Object {
 
 // categoryFromAPI reads a category of get_categories, with the values that Cronice assumes for missing
 // properties.
-func categoryFromAPI(o client.Object) (categoryModel, error) {
+func categoryFromAPI(o client.Object, manager string) (categoryModel, error) {
 	var errs []error
 	integer := func(key string) types.Int64 {
 		i, err := apiInt(o, key)
@@ -274,6 +280,7 @@ func categoryFromAPI(o client.Object) (categoryModel, error) {
 		MemorySustain: integer("memory_sustain"),
 		LogMaxSize:    integer("log_max_size"),
 		Color:         types.StringValue(apiString(o, "color", "plain")),
+		Managed:       isManaged(o, manager),
 	}
 	if err := errors.Join(errs...); err != nil {
 		return categoryModel{}, fmt.Errorf("category %s: %w", m.ID.ValueString(), err)
