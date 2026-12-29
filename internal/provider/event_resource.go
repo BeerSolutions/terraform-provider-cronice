@@ -66,6 +66,7 @@ type eventModel struct {
 	CatchUp       types.Bool           `tfsdk:"catch_up"`
 	Detached      types.Bool           `tfsdk:"detached"`
 	Isolated      types.Bool           `tfsdk:"isolated"`
+	KeepState     types.Bool           `tfsdk:"keep_state"`
 	Queue         types.Bool           `tfsdk:"queue"`
 	QueueMax      types.Int64          `tfsdk:"queue_max"`
 	Chain         types.String         `tfsdk:"chain"`
@@ -248,6 +249,12 @@ func (r *eventResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				"apply. The output of a job cannot set its chain, chain params or notification addresses: the event " +
 				"chains and notifies only as set here. Needs Cronice 1.4.0 or newer on Linux with systemd 254 or newer and nss-systemd, running as root, " +
 				"and cannot be combined with `detached`. See docs/Isolation.md of Cronice."),
+			"keep_state": optionalBool("Give the jobs of an `isolated` event a private directory that survives runs, for " +
+				"example for a cursor or a small state file. They get its path in `CRONICLE_STATE_DIR`. The event then runs " +
+				"one job at a time, so `max_children` cannot be more than 1, and each server has a directory of its own. " +
+				"Cronice never deletes the directory: it stays when this is turned off or the event is destroyed, and goes by " +
+				"the `id`, so set one to get the directory back when the event is created again. Needs Cronice 1.7.0 or " +
+				"newer. See docs/Isolation.md of Cronice."),
 			"queue":          optionalBool("Queue the jobs that cannot start right away."),
 			"queue_max":      optionalInt("Maximum length of the queue, 0 for no limit."),
 			"chain":          optionalString("ID of the event to run when a job succeeds."),
@@ -425,6 +432,7 @@ func (m eventModel) toAPI(manager string) (client.Object, error) {
 		"catch_up":       boolInt(m.CatchUp),
 		"detached":       boolInt(m.Detached),
 		"isolated":       boolInt(m.Isolated),
+		"keep_state":     boolInt(m.KeepState),
 		"queue":          boolInt(m.Queue),
 		"chain":          m.Chain.ValueString(),
 		"chain_error":    m.ChainError.ValueString(),
@@ -520,6 +528,7 @@ func eventFromAPI(o client.Object, manager string) (eventModel, error) {
 		CatchUp:       boolean("catch_up"),
 		Detached:      boolean("detached"),
 		Isolated:      boolean("isolated"),
+		KeepState:     boolean("keep_state"),
 		Queue:         boolean("queue"),
 		QueueMax:      integer("queue_max"),
 		Chain:         str("chain"),

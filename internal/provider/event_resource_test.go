@@ -244,6 +244,51 @@ resource "cronice_event" "test" {
 	})
 }
 
+// Only an isolated event has a persistent directory, and removing the attribute turns it off.
+func TestAccEvent_keepState(t *testing.T) {
+	id := "acc_keep_state"
+	config := func(extra string) string {
+		return fmt.Sprintf(`
+resource "cronice_event" "test" {
+  id       = "acc_keep_state"
+  title    = "Acceptance keep state"
+  category = "general"
+  target   = "allgrp"
+  plugin   = "shellplug"
+  params   = jsonencode({ script = "#!/bin/sh\ndate > \"$CRONICLE_STATE_DIR/last\"\n", annotate = 0, json = 0 })
+  %s
+}
+`, extra)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProviders,
+		CheckDestroy:             checkEventsDestroyed(t),
+		Steps: []resource.TestStep{
+			{
+				Config:      config("keep_state = true"),
+				ExpectError: regexp.MustCompile(`Only an isolated event can\s+have`),
+			},
+			{
+				Config: config("isolated = true\n  keep_state = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("cronice_event.test", "keep_state", "true"),
+					checkEvent(t, &id, map[string]any{"keep_state": json.Number("1")}),
+				),
+			},
+			{
+				ResourceName:      "cronice_event.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				Config: config("isolated = true"),
+				Check:  checkEvent(t, &id, map[string]any{"isolated": json.Number("1"), "keep_state": json.Number("0")}),
+			},
+		},
+	})
+}
+
 // An event made in the web UI imports without changes, and the import writes nothing to Cronice. The UI saves
 // every property; an event saved by an older version or an API client may leave some out. (With managed left
 // at its default, the first apply marks the event, see TestAccManaged_import.)
