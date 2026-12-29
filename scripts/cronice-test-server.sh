@@ -9,8 +9,8 @@
 # 127.0.0.1 only. Never point the tests at a server that holds real events.
 set -euo pipefail
 
-VERSION=1.6.0
-SHA256=ebbc26b870afc9b74bbb24e39bbdb4c11b015cbff94154762b2800c61ca57ccc
+VERSION=1.7.0
+SHA256=cf953ed299350795a6b1f851e62bb64288db54ae09c5dd8df603db375ee49e80
 PORT=${CRONICE_TEST_PORT:-3912}
 
 usage() { echo "usage: $0 start|stop DIR" >&2; exit 2; }
