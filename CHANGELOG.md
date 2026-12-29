@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `cronice_event`: `keep_state` gives the jobs of an isolated event a private directory that survives runs. Needs Cronice 1.7.0 or later: 1.6.1 and later versions before it refuse the property, so the apply fails, and 1.6.0 accepts it without effect.
 
